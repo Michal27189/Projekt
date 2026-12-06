@@ -225,3 +225,18 @@ Terminy kończące się dokładnie w chwili początku innej rezerwacji, i odwrot
 **Oczekiwany wynik:** komunikat `„Zmieniono status rezerwacji.”`. Zmiana jest widoczna także w panelu klienta i administratora.
 
 Pracownik widzi i zmienia tylko rezerwacje przypisane do niego. Otwarcie cudzej rezerwacji (`pracownik.php?id=…`) pokazuje `„Nie masz dostępu do tej rezerwacji.”`. Przywrócenie anulowanej rezerwacji na aktywną jest możliwe tylko wtedy, gdy termin nie jest zajęty przez inną rezerwację (`„Nie można przywrócić rezerwacji: termin jest już zajęty przez inną rezerwację.”`).
+
+## Wyzwalacze i Widoki
+Hosting infinitefree i darmowe alternatywy nie wspierają wyzwalaczy dlatego to zadanie wykonałem lokalnie za pomocą narzędzia XAMPP na co dowód umiesciłem na screenach i w pliku `database/baza.sql`:
+
+### Wyzwalacze
+<img width="1920" height="974" alt="image" src="https://github.com/user-attachments/assets/5e1bfef5-54c5-4227-8df9-0d47eac63c42" />
+
+**trg_reservations_no_overlap_ins:**
+<img width="1341" height="753" alt="image" src="https://github.com/user-attachments/assets/78ff5df0-19c0-47e5-a598-4e3d7cbc3949" />
+
+**trg_reservations_no_overlap_upd**
+<img width="1341" height="750" alt="image" src="https://github.com/user-attachments/assets/132eddf2-81f8-4492-81ce-d597afca6bba" />
+
+**trg_reservations_status_history**
+<img width="1339" height="750" alt="image" src="https://github.com/user-attachments/assets/06834b85-9944-4dd5-a3aa-23dc0fe94ca1" />
