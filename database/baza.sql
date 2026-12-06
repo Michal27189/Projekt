@@ -144,3 +144,119 @@ INSERT INTO reservations (user_id, employee_id, equipment_id, rental_start, rent
 (6, 2, 5, '2026-09-25 12:00:00', '2026-09-28 12:00:00', 'potwierdzona', 'Wypozyczenie weekendowe'),
 (4, 2, 7, '2026-09-15 11:00:00', '2026-09-17 11:00:00', 'zrealizowana', 'Odebrano i zwrocono zgodnie z terminem'),
 (5, 1, 2, '2026-09-10 09:00:00', '2026-09-12 09:00:00', 'anulowana',    'Klient odwolal rezerwacje');
+
+
+
+/* Rozszerzenie bazy: widoki, wyzwalacze i historia statusów */
+
+SET NAMES utf8mb4;
+
+-- Tabela historii zmian statusów rezerwacji
+CREATE TABLE IF NOT EXISTS reservation_status_history (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    reservation_id INT UNSIGNED NOT NULL,
+    old_status ENUM('oczekujaca','potwierdzona','zrealizowana','anulowana') NOT NULL,
+    new_status ENUM('oczekujaca','potwierdzona','zrealizowana','anulowana') NOT NULL,
+    changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_history_reservation FOREIGN KEY (reservation_id)
+        REFERENCES reservations (id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- WIDOK 1: pełne dane rezerwacji (sprzęt, klient, pracownik, liczba dób, cena)
+CREATE OR REPLACE VIEW v_reservation_details AS
+SELECT
+    r.id,
+    r.user_id AS client_id,
+    r.employee_id,
+    r.equipment_id,
+    r.rental_start,
+    r.rental_end,
+    r.status,
+    r.comment,
+    q.name AS equipment_name,
+    q.daily_price,
+    GREATEST(1, CEIL(TIMESTAMPDIFF(SECOND, r.rental_start, r.rental_end) / 86400)) AS days,
+    GREATEST(1, CEIL(TIMESTAMPDIFF(SECOND, r.rental_start, r.rental_end) / 86400)) * q.daily_price AS total_price,
+    CONCAT(c.name, ' ', c.surname) AS client_name,
+    c.phone AS client_phone,
+    c.email AS client_email,
+    CONCAT(eu.name, ' ', eu.surname) AS employee_name
+FROM reservations r
+         JOIN equipment q ON q.id = r.equipment_id
+         JOIN users c ON c.id = r.user_id
+         JOIN employees e ON e.id = r.employee_id
+         JOIN users eu ON eu.id = e.user_id;
+
+-- WIDOK 2: oferta dla klientów (aktywny sprzęt z kategorią i liczbą pracowników)
+CREATE OR REPLACE VIEW v_equipment_offer AS
+SELECT
+    q.id,
+    q.name,
+    q.description,
+    q.daily_price,
+    q.deposit,
+    q.category_id,
+    c.name AS category_name,
+    (SELECT COUNT(*)
+     FROM employee_equipment ee
+              JOIN employees e ON e.id = ee.employee_id
+              JOIN users u ON u.id = e.user_id
+     WHERE ee.equipment_id = q.id AND e.active = 1 AND u.active = 1) AS employees_count
+FROM equipment q
+         JOIN equipment_categories c ON c.id = q.category_id
+WHERE q.active = 1;
+
+-- WYZWALACZE
+DROP TRIGGER IF EXISTS trg_reservations_no_overlap_ins;
+DROP TRIGGER IF EXISTS trg_reservations_no_overlap_upd;
+DROP TRIGGER IF EXISTS trg_reservations_status_history;
+
+DELIMITER $$
+
+-- Blokuje nakładające się aktywne rezerwacje tego samego sprzętu (także gdy ktoś ominie PHP)
+CREATE TRIGGER trg_reservations_no_overlap_ins
+    BEFORE INSERT ON reservations
+    FOR EACH ROW
+BEGIN
+    IF NEW.status IN ('oczekujaca', 'potwierdzona') AND EXISTS (
+        SELECT 1 FROM reservations r
+        WHERE r.equipment_id = NEW.equipment_id
+          AND r.status IN ('oczekujaca', 'potwierdzona')
+          AND r.rental_start < NEW.rental_end
+          AND r.rental_end > NEW.rental_start
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Ten sprzet jest juz zarezerwowany w wybranym terminie.';
+    END IF;
+END$$
+
+-- To samo przy zmianie statusu lub terminu (np. przywrócenie anulowanej rezerwacji)
+CREATE TRIGGER trg_reservations_no_overlap_upd
+    BEFORE UPDATE ON reservations
+    FOR EACH ROW
+BEGIN
+    IF NEW.status IN ('oczekujaca', 'potwierdzona') AND EXISTS (
+        SELECT 1 FROM reservations r
+        WHERE r.equipment_id = NEW.equipment_id
+          AND r.id <> NEW.id
+          AND r.status IN ('oczekujaca', 'potwierdzona')
+          AND r.rental_start < NEW.rental_end
+          AND r.rental_end > NEW.rental_start
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Ten sprzet jest juz zarezerwowany w wybranym terminie.';
+    END IF;
+END$$
+
+-- Zapisuje każdą zmianę statusu rezerwacji w historii
+CREATE TRIGGER trg_reservations_status_history
+    AFTER UPDATE ON reservations
+    FOR EACH ROW
+BEGIN
+    IF OLD.status <> NEW.status THEN
+        INSERT INTO reservation_status_history (reservation_id, old_status, new_status)
+        VALUES (NEW.id, OLD.status, NEW.status);
+    END IF;
+END$$
+
+DELIMITER ;
